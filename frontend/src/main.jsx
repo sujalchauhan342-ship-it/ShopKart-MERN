@@ -24,6 +24,27 @@ function App() {
   const [category, setCategory] = useState("All");
   const [message, setMessage] = useState("");
 
+  const [user, setUser] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("shopkart_user")) || null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [token, setToken] = useState(
+    () => localStorage.getItem("shopkart_token") || "",
+  );
+
+  const [authMode, setAuthMode] = useState("login");
+  const [showAuth, setShowAuth] = useState(false);
+  const [authData, setAuthData] = useState({
+    name: "",
+    email: "",
+    password: "",
+  });
+  const [authMessage, setAuthMessage] = useState("");
+
   useEffect(() => {
     fetch(`${API}/products`)
       .then((r) => r.json())
@@ -73,6 +94,55 @@ function App() {
     setMessage("Product removed from cart");
   };
 
+  const handleAuth = async (e) => {
+    e.preventDefault();
+    setAuthMessage("Please wait...");
+
+    const endpoint = authMode === "signup" ? "signup" : "login";
+
+    try {
+      const response = await fetch(`${API}/auth/${endpoint}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(authData),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setAuthMessage(data.message || "Authentication failed");
+        return;
+      }
+
+      if (authMode === "signup") {
+        setAuthMessage("Account created! Please login.");
+        setAuthMode("login");
+        setAuthData({ name: "", email: authData.email, password: "" });
+        return;
+      }
+
+      localStorage.setItem("shopkart_token", data.token);
+      localStorage.setItem("shopkart_user", JSON.stringify(data.user));
+
+      setToken(data.token);
+      setUser(data.user);
+      setShowAuth(false);
+      setAuthData({ name: "", email: "", password: "" });
+      setAuthMessage("");
+      setMessage(`Welcome, ${data.user.name}!`);
+    } catch {
+      setAuthMessage("Server connection failed");
+    }
+  };
+
+  const logout = () => {
+    localStorage.removeItem("shopkart_token");
+    localStorage.removeItem("shopkart_user");
+    setToken("");
+    setUser(null);
+    setMessage("You have logged out");
+  };
+
   const checkout = async () => {
     if (!cart.length) {
       setMessage("Cart is empty");
@@ -80,8 +150,8 @@ function App() {
     }
 
     const customer = {
-      name: "Demo Customer",
-      email: "demo@example.com",
+      name: user?.name || "Demo Customer",
+      email: user?.email || "demo@example.com",
       address: "Demo Address",
     };
 
@@ -108,10 +178,124 @@ function App() {
     <div className="app">
       <header>
         <h1>ShopKart</h1>
-        <span>
-          Cart: {cart.reduce((s, p) => s + p.quantity, 0)} items · ₹{total}
-        </span>
+
+        <div className="header-right">
+          <span>
+            Cart: {cart.reduce((s, p) => s + p.quantity, 0)} items · ₹{total}
+          </span>
+
+          {user ? (
+            <>
+              <span>Hi, {user.name}</span>
+              <button onClick={logout}>Logout</button>
+            </>
+          ) : (
+            <button
+              onClick={() => {
+                setShowAuth(true);
+                setAuthMode("login");
+                setAuthMessage("");
+              }}
+            >
+              Login / Signup
+            </button>
+          )}
+        </div>
       </header>
+
+      {showAuth && (
+        <div className="auth-overlay">
+          <div className="auth-box">
+            <button className="close-btn" onClick={() => setShowAuth(false)}>
+              ✕
+            </button>
+
+            <h2>{authMode === "login" ? "Welcome Back!" : "Create Account"}</h2>
+            <p className="auth-subtitle">
+              {authMode === "login"
+                ? "Login to your ShopKart account"
+                : "Join ShopKart today"}
+            </p>
+
+            <div className="auth-tabs">
+              <button
+                className={authMode === "login" ? "selected" : ""}
+                onClick={() => {
+                  setAuthMode("login");
+                  setAuthMessage("");
+                }}
+              >
+                Login
+              </button>
+
+              <button
+                className={authMode === "signup" ? "selected" : ""}
+                onClick={() => {
+                  setAuthMode("signup");
+                  setAuthMessage("");
+                }}
+              >
+                Signup
+              </button>
+            </div>
+
+            <form onSubmit={handleAuth}>
+              {authMode === "signup" && (
+                <input
+                  type="text"
+                  placeholder="Full Name"
+                  value={authData.name}
+                  onChange={(e) =>
+                    setAuthData({ ...authData, name: e.target.value })
+                  }
+                  required
+                />
+              )}
+
+              <input
+                type="email"
+                placeholder="Email Address"
+                value={authData.email}
+                onChange={(e) =>
+                  setAuthData({ ...authData, email: e.target.value })
+                }
+                required
+              />
+
+              <input
+                type="password"
+                placeholder="Password (minimum 6 characters)"
+                value={authData.password}
+                onChange={(e) =>
+                  setAuthData({ ...authData, password: e.target.value })
+                }
+                minLength={6}
+                required
+              />
+
+              <button type="submit" className="auth-submit">
+                {authMode === "login" ? "Login" : "Create Account"}
+              </button>
+            </form>
+
+            {authMessage && <p className="auth-message">{authMessage}</p>}
+
+            <p className="switch-auth">
+              {authMode === "login"
+                ? "Don't have an account?"
+                : "Already have an account?"}
+              <button
+                onClick={() => {
+                  setAuthMode(authMode === "login" ? "signup" : "login");
+                  setAuthMessage("");
+                }}
+              >
+                {authMode === "login" ? "Signup" : "Login"}
+              </button>
+            </p>
+          </div>
+        </div>
+      )}
 
       <nav>
         {categories.map((c) => (
@@ -158,11 +342,9 @@ function App() {
                 <p>
                   ₹{p.price} × {p.quantity}
                 </p>
-
                 <button onClick={() => decrease(p._id)}>−</button>
                 <strong> {p.quantity} </strong>
                 <button onClick={() => increase(p._id)}>+</button>
-
                 <button onClick={() => remove(p._id)}>Remove</button>
               </div>
             ))
@@ -170,9 +352,7 @@ function App() {
 
           <hr />
           <h3>Total: ₹{total}</h3>
-
           <button onClick={checkout}>Place Order</button>
-
           {message && <p>{message}</p>}
         </aside>
       </main>
